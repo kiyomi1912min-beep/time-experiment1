@@ -1,0 +1,329 @@
+﻿```html
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>体感時間実験</title>
+
+<style>
+body{
+    font-family:sans-serif;
+    max-width:700px;
+    margin:auto;
+    padding:20px;
+    text-align:center;
+}
+
+h1,h2{
+    margin-bottom:20px;
+}
+
+button,input{
+    width:100%;
+    padding:12px;
+    margin:10px 0;
+    font-size:16px;
+    box-sizing:border-box;
+}
+
+button{
+    cursor:pointer;
+}
+
+.hidden{
+    display:none;
+}
+
+#flash{
+    position:fixed;
+    top:0;
+    left:0;
+    width:100vw;
+    height:100vh;
+    background:white;
+    display:none;
+    z-index:9999;
+}
+
+#message{
+    font-size:1.2em;
+    margin:20px 0;
+}
+
+#status{
+    margin-top:20px;
+    font-weight:bold;
+}
+</style>
+</head>
+
+<body>
+
+<h1>体感時間実験</h1>
+
+<div id="setup">
+
+<p>被験者番号を入力してください。</p>
+
+<input
+type="text"
+id="subject"
+placeholder="被験者番号">
+
+<button onclick="startExperiment()">
+実験開始
+</button>
+
+</div>
+
+<div id="conditionScreen" class="hidden">
+
+<h2 id="conditionTitle"></h2>
+
+<p id="message">
+準備ができたら開始してください。
+</p>
+
+<button onclick="startCondition()">
+条件開始
+</button>
+
+</div>
+
+<div id="estimateScreen" class="hidden">
+
+<h2>体感時間入力</h2>
+
+<p>
+何秒経過したと思いますか？
+</p>
+
+<input
+type="number"
+id="estimateInput"
+min="0"
+placeholder="秒">
+
+<button onclick="saveEstimate()">
+次へ
+</button>
+
+</div>
+
+<div id="finishScreen" class="hidden">
+
+<h2>実験終了</h2>
+
+<p>ご協力ありがとうございました。</p>
+
+<div id="status"></div>
+
+</div>
+
+<div id="flash"></div>
+
+<script>
+
+const SCRIPT_URL =
+"https://script.google.com/macros/s/AKfycbwf4Q7PcwYBQXctGQOq6NJMSgbkLrTJ50AcvNJHLx_KdXZuu_mwSEG0bUYgDslXOKgQ/exec";
+
+let actualTime;
+
+let order;
+
+let currentConditionIndex = 0;
+
+let smartphoneEstimate = null;
+let taskEstimate = null;
+
+function randomActualTime(){
+
+    const values=[];
+
+    for(let i=60;i<=150;i+=5){
+        values.push(i);
+    }
+
+    return values[
+        Math.floor(Math.random()*values.length)
+    ];
+}
+
+function startExperiment(){
+
+    const subject =
+    document.getElementById("subject").value.trim();
+
+    if(subject===""){
+        alert("被験者番号を入力してください");
+        return;
+    }
+
+    actualTime =
+    randomActualTime();
+
+    order =
+    Math.random()<0.5
+    ? ["スマホ","作業"]
+    : ["作業","スマホ"];
+
+    document.getElementById("setup").classList.add("hidden");
+
+    showCondition();
+}
+
+function showCondition(){
+
+    const condition =
+    order[currentConditionIndex];
+
+    document.getElementById("conditionTitle").textContent =
+    "条件：" + condition;
+
+    document.getElementById("conditionScreen")
+        .classList.remove("hidden");
+}
+
+function startCondition(){
+
+    document.getElementById("conditionScreen")
+        .classList.add("hidden");
+
+    const flash =
+    document.getElementById("flash");
+
+    flash.style.display="block";
+
+    setTimeout(()=>{
+
+        flash.style.display="none";
+
+        setTimeout(()=>{
+
+            document.getElementById("estimateInput").value="";
+
+            document.getElementById("estimateScreen")
+                .classList.remove("hidden");
+
+        }, actualTime * 1000);
+
+    },500);
+}
+
+function saveEstimate(){
+
+    const value =
+    Number(
+        document.getElementById("estimateInput").value
+    );
+
+    if(!value){
+        alert("体感時間を入力してください");
+        return;
+    }
+
+    const condition =
+    order[currentConditionIndex];
+
+    if(condition==="スマホ"){
+        smartphoneEstimate = value;
+    }else{
+        taskEstimate = value;
+    }
+
+    document.getElementById("estimateScreen")
+        .classList.add("hidden");
+
+    currentConditionIndex++;
+
+    if(currentConditionIndex < 2){
+
+        showCondition();
+
+    }else{
+
+        sendData();
+
+    }
+}
+
+async function sendData(){
+
+    document.getElementById("finishScreen")
+        .classList.remove("hidden");
+
+    const smartphoneError =
+    smartphoneEstimate - actualTime;
+
+    const taskError =
+    taskEstimate - actualTime;
+
+    const difference =
+    smartphoneEstimate - taskEstimate;
+
+    const payload = {
+
+        subject:
+        document.getElementById("subject").value,
+
+        actual_time:
+        actualTime,
+
+        order:
+        order.join("→"),
+
+        smartphone_estimate:
+        smartphoneEstimate,
+
+        smartphone_error:
+        smartphoneError,
+
+        task_estimate:
+        taskEstimate,
+
+        task_error:
+        taskError,
+
+        difference:
+        difference
+    };
+
+    try{
+
+        const response =
+        await fetch(
+            SCRIPT_URL,
+            {
+                method:"POST",
+                headers:{
+                    "Content-Type":"application/json"
+                },
+                body:JSON.stringify(payload)
+            }
+        );
+
+        await response.text();
+
+        document.getElementById("status").innerHTML =
+        `
+        <p>送信完了しました。</p>
+        <p>実時間：${actualTime}秒</p>
+        `;
+
+    }catch(error){
+
+        console.error(error);
+
+        document.getElementById("status").innerHTML =
+        `
+        <p>送信に失敗しました。</p>
+        `;
+    }
+}
+
+</script>
+
+</body>
+</html>
+```
